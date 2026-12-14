@@ -1,0 +1,37 @@
+# --- ESP-IDF build output ---
+build/
+build-*/
+sdkconfig
+sdkconfig.old
+# sdkconfig.defaults IS committed: it is the source of truth for config.
+
+# --- Component manager ---
+managed_components/
+# dependencies.lock is committed on purpose (reproducible component versions).
+
+# --- Flash backups / dumps: may contain MAC, Wi-Fi creds, calibration data ---
+# Never push these to a public repo.
+backups/
+*.flash.bin
+*_backup*.bin
+
+# --- Editors / tooling ---
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.cache/
+.clangd
+compile_commands.json
+*.swp
+*~
+.DS_Store
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+
+# --- Misc ---
+*.log
+.env
