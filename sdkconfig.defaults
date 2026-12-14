@@ -1,0 +1,88 @@
+# sdkconfig.defaults: the committed source of truth for project configuration.
+# `sdkconfig` itself is generated (and git-ignored): delete it and re-run
+# `idf.py set-target esp32s3` / `idf.py build` to regenerate from this file.
+# Every option is explained, because each one changes timing or memory layout.
+
+# ---------------------------------------------------------------------------
+# Flash: 8 MB QIO, 80 MHz
+# ---------------------------------------------------------------------------
+# 8 MB is the chip on the Indicator (factory dump is 8 MB; see README).
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# Quad I/O: 4 data lines for both address and data. The eFuse summary says
+# FLASH_TYPE = "4 data lines" (backups/efuse_summary.txt), so QIO is safe.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+# 80 MHz, not 120 MHz. 120 MHz flash on the S3 sits behind
+# CONFIG_IDF_EXPERIMENTAL_FEATURES. With XIP-from-PSRAM (below) the code no
+# longer runs from flash after boot, so faster flash would mostly speed up boot.
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# ---------------------------------------------------------------------------
+# Partition table
+# ---------------------------------------------------------------------------
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# ---------------------------------------------------------------------------
+# PSRAM: 8 MB octal, 80 MHz
+# ---------------------------------------------------------------------------
+# Frame buffers (480*480*2 = 450 KB each) can't fit in the ~320 KB of internal
+# SRAM that's left for the heap, so PSRAM is mandatory for an RGB panel.
+CONFIG_SPIRAM=y
+# eFuse: PSRAM_CAP = 8M, vendor AP_3v3. An 8 MB in-package PSRAM on the S3 is
+# octal (8 data lines, DDR). Quad mode would fail the PSRAM ID check at boot.
+CONFIG_SPIRAM_MODE_OCT=y
+# 80 MHz. Octal at 120 MHz is "experimental: works when the temperature is
+# stable" (esp_psram/esp32s3/Kconfig.spiram, SPIRAM_SPEED_120M help): a ~20 C
+# swing after boot can crash PSRAM accesses. A display that hangs when the room
+# warms up is the worst kind of bug, so I trade bandwidth for stability.
+# Bandwidth check: 80 MHz * 2 (DDR) * 1 byte = 160 MB/s raw; the panel at
+# 18 MHz PCLK * 2 bytes/px needs 36 MB/s, so plenty of headroom.
+CONFIG_SPIRAM_SPEED_80M=y
+# Execute-in-place from PSRAM: copy .text and .rodata from flash into PSRAM at
+# boot. Why it matters for RGB panels: a flash write (NVS, OTA) suspends the
+# flash cache. Without XIP, any code or const data still in flash becomes
+# unreachable, and the bounce-buffer ISR stalls, so the screen glitches or
+# drifts. With XIP the PSRAM cache stays usable during flash writes.
+# Espressif enables the same option in
+# esp-idf/examples/peripherals/lcd/rgb_panel/sdkconfig.defaults.esp32s3:11.
+# Cost: ~1-2 MB of PSRAM holds a copy of the firmware.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+
+# ---------------------------------------------------------------------------
+# CPU and cache
+# ---------------------------------------------------------------------------
+# 240 MHz: LVGL software rendering is CPU-bound, and the bounce-buffer ISR
+# copies ~36 MB/s through the CPU. Power isn't a concern on a USB-powered panel.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# Data cache 64 KB (default 32 KB) with 64-byte lines (default 32 B).
+# Every CPU access to PSRAM goes through the data cache. LVGL rendering into a
+# PSRAM buffer and the bounce-buffer memcpy are long sequential streams. With
+# 64 B lines each miss fetches twice as much per PSRAM transaction, so there
+# are fewer command/address overheads per byte. With 64 KB, LVGL's working set
+# (draw buffers, glyph cache) thrashes less.
+# Cost: the extra 32 KB of cache comes out of internal SRAM heap.
+# I'll measure the effect in step 3e rather than take it on faith.
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+# Instruction cache: 32 KB (default 16 KB). With XIP the code lives in PSRAM,
+# and an I-cache miss now competes with the frame buffer for PSRAM bandwidth.
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+
+# ---------------------------------------------------------------------------
+# Compiler and RTOS
+# ---------------------------------------------------------------------------
+# -O2 instead of -Og: the measurements in step 3e should reflect release
+# performance. Debugging -O2 is harder; switch to DEBUG locally if needed.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# 1 kHz tick (default 100 Hz): vTaskDelay(1) is 1 ms instead of 10 ms, so the
+# LVGL task can sleep for exactly what lv_timer_handler() asks. Cost: 10x more
+# tick interrupts, a negligible load at 240 MHz.
+CONFIG_FREERTOS_HZ=1000
+
+# ---------------------------------------------------------------------------
+# Debuggability
+# ---------------------------------------------------------------------------
+# On a panic, save every task's stack to the coredump partition. Displays tend
+# to fail in ways that reset the board before you can read the log.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y

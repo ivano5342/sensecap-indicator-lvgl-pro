@@ -1,0 +1,14 @@
+# Same layout as the factory firmware (see backups/partitions.csv), so the
+# offsets of nvs/phy_init stay where the stock image put them.
+#
+# No OTA slots: this is a bench/learning device flashed over USB. A single 7 MB
+# factory app leaves room for LVGL, fonts and LVGL Pro assets later. If OTA is
+# needed, split into ota_0/ota_1 (~3.5 MB each) plus an otadata partition.
+#
+# coredump: on a panic the whole task state is written here; read it back with
+#   idf.py -p PORT coredump-info
+# Name,   Type, SubType,  Offset,  Size
+nvs,      data, nvs,      ,        0x6000
+phy_init, data, phy,      ,        0x1000
+factory,  app,  factory,  ,        7M
+coredump, data, coredump, ,        256K
